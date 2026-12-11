@@ -1,0 +1,7 @@
+// Replaces .github/dependabot.yml. Bumps the SHA-pinned actions in deploy.yml (plus anything
+// else Renovate finds) in one grouped PR a month. After merging, move the v1 tag (see README)
+// or callers keep the old pins.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['github>TikTzuki/renovate-config'],
+}
