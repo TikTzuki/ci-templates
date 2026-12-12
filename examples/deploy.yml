@@ -28,4 +28,7 @@ jobs:
       image: tiktuzki/my-app                                  # ← Docker Hub repo
       manifest_file: charts/my-app/values-dev.yaml            # ← values file in tiktuzki-gitops
       verify_url: https://my-app.tiktuzki.com/api/version     # ← or drop this line
+      # Build on node1 when the repo variable CI_RUNNER is set (README "Building on node1").
+      runner: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+      buildkit_endpoint: ${{ vars.CI_RUNNER && 'tcp://buildkitd.buildkit.svc.cluster.local:1234' || '' }}
     secrets: inherit

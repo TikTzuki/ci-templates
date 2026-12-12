@@ -4,7 +4,9 @@
 # repo keeps a ~20-line caller and states only what is its own (image name, which values
 # file to bump). Everything about HOW is here, versioned by tag.
 #
-#   build    <image>:<sha8> + :latest, Docker Hub, GHA layer cache
+#   build    <image>:<sha8> + :latest, Docker Hub. GitHub-hosted with the GHA layer cache by
+#            default; with `runner` + `buildkit_endpoint` it runs on the repo's ARC runner on node1
+#            and builds in node1's shared BuildKit (tiktuzki-gitops infra/buildkit/README.md)
 #   deploy   set the image tag in <manifest_file> of the gitops repo, commit, push
 #   verify   (optional) wait until <verify_url> answers with <sha8> in its body
 #
@@ -55,6 +57,16 @@ on:
         description: "Extra build args, one KEY=value per line. GIT_SHA=<sha8> is always passed."
         type: string
         default: ""
+      runner:
+        description: "runs-on for the build job only. Callers pass vars.CI_RUNNER || 'ubuntu-latest'"
+        type: string
+        default: ubuntu-latest
+      buildkit_endpoint:
+        description: >-
+          Remote BuildKit for the build, e.g. tcp://buildkitd.buildkit.svc.cluster.local:1234
+          (only reachable from node1's ARC runners). Empty = a fresh builder in the job, GHA cache.
+        type: string
+        default: ""
       verify_url:
         description: "URL whose body contains the deployed sha8 (e.g. /api/version). Empty = skip verify."
         type: string
@@ -78,7 +90,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Only this job may move to node1: it runs the app's Dockerfile. deploy holds the gitops
+    # write key and stays GitHub-hosted whatever the caller asks.
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -89,6 +103,11 @@ jobs:
       - id: tag
         run: echo "tag=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # remote: the runner pod has no Docker daemon; buildx only drives node1's buildkitd,
+          # whose cache is its own disk, so no cache-from/to below.
+          driver: ${{ inputs.buildkit_endpoint != '' && 'remote' || 'docker-container' }}
+          endpoint: ${{ inputs.buildkit_endpoint }}
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -108,8 +127,8 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=${{ inputs.image }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.image }}
+          cache-from: ${{ inputs.buildkit_endpoint == '' && format('type=gha,scope={0}', inputs.image) || '' }}
+          cache-to: ${{ inputs.buildkit_endpoint == '' && format('type=gha,mode=max,scope={0}', inputs.image) || '' }}
 
   deploy:
     needs: build

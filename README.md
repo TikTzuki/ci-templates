@@ -42,6 +42,25 @@ CI never reaches the cluster: no kubeconfig in CI, and the API server stays priv
 | `platforms` | `linux/amd64` | node1 is amd64 |
 | `build_args` | — | extra `KEY=value` lines; `GIT_SHA=<sha8>` is always passed |
 | `verify_url` / `verify_timeout_minutes` | — / `15` | empty URL = no verify job |
+| `runner` | `ubuntu-latest` | `runs-on` of the **build** job only |
+| `buildkit_endpoint` | — | remote BuildKit; empty = builder in the job + GHA cache |
+
+## Building on node1 (optional)
+
+The build job can run on the repo's ARC runner on node1 and build in node1's shared rootless
+BuildKit, whose layer cache survives between runs (no 10 GB GHA cache, nothing lost when a
+build fails). Setup: [tiktuzki-gitops `infra/buildkit/README.md`](https://github.com/TikTzuki/tiktuzki-gitops/blob/main/infra/buildkit/README.md).
+The caller passes both inputs from one repo variable, so deleting `CI_RUNNER` sends the build
+back to GitHub-hosted runners:
+
+```yaml
+    with:
+      runner: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+      buildkit_endpoint: ${{ vars.CI_RUNNER && 'tcp://buildkitd.buildkit.svc.cluster.local:1234' || '' }}
+```
+
+`deploy` and `verify` stay GitHub-hosted whatever `runner` says: `deploy` holds the gitops
+write key and has no reason to share a machine with app builds.
 
 ## Secrets: one gitops key for every app
 
